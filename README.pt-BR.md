@@ -120,9 +120,22 @@ gorjetas, um registro de visitas e um bot que coleta gorjetas. O histórico de m
 | Mensagens diretas | sim | sim |
 | Carteira, guarda-roupa, roupa, compras com ouro | sim | sim |
 
-Indisponível para bots no servidor do SukaRise: emotes em par, troca de direitos em uma sala
-(`set_privileges` sempre recusa), chat de voz, mochila, serviços pagos da sala, levar pessoas
-para outra sala, mensagens de mídia.
+O servidor SukaRise documentado não oferece suporte a emotes em par. Nomes de compatibilidade
+para operações não suportadas lançam `NotSupported` localmente, antes de enviar um quadro: alteração
+de direitos (`set_privileges`, `change_room_privilege`), voz (`get_voice_status`, `add_user_to_voice`,
+`remove_user_from_voice`, `on_voice_change`), mochila (`get_backpack`, `change_backpack`), serviços
+pagos da sala (`buy_voice_time`, `buy_room_boost`), transferência entre salas (`move_user_to_room`) e
+upload de mídia (`message_media_upload`). `set_indicator` também está representado, mas o suporte não
+foi confirmado porque o método não consta no protocolo documentado. As mensagens diretas do SukaRise
+aceitam somente texto; variantes de convite/mídia de `send_message` e convite de `send_message_bulk`
+também lançam `NotSupported` localmente. Não dá para identificar um emote em par apenas pelo ID,
+então a recusa do servidor é apresentada como `ResponseError`.
+
+A `WebAPI` HTTP separada do Highrise está disponível como `bot.webapi` e como exportação `WebAPI`,
+mas todos os seus métodos lançam `NotSupported`: nenhum equivalente SukaRise foi confirmado. Para
+migrar, `from sukarisebot import BaseBot, Highrise, WebAPI, NotSupported` fornece aliases de `Bot` e
+`BotAPI`, mantendo os resultados e as exceções do SukaRise. Veja o [mapeamento de nomes do Highrise](docs/pt-BR/api.md#nomes-compatíveis-com-highrise)
+e as [operações explicitamente não suportadas](docs/pt-BR/api.md#operações-do-highrise-explicitamente-não-suportadas).
 
 ## Idioma dos textos do SDK
 

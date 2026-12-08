@@ -11,11 +11,12 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Sequence
+from typing import Literal, Never
 
 from . import protocol
 from .engine import Requester
-from .errors import InvalidArgument
+from .errors import InvalidArgument, NotConnected, NotSupported
 from .models import (
     FACINGS,
     GOLD_BARS,
@@ -27,6 +28,7 @@ from .models import (
     DirectMessage,
     GoldBar,
     Item,
+    Location,
     ModerationAction,
     Position,
     Reaction,
@@ -139,7 +141,13 @@ class BotAPI:
     и чаевые людей в 3D-клиенте не отправляются, поэтому бот их там не получает.
     """
 
-    def __init__(self, requester: Requester) -> None:
+    def __init__(
+        self,
+        requester: Requester,
+        *,
+        get_my_id: Callable[[], str | None] | None = None,
+        schedule_callback: Callable[[Callable[[], Awaitable[None] | None], float], None] | None = None,
+    ) -> None:
         """Создать набор действий поверх канала запросов.
 
         :param requester: то, что отправляет запрос и возвращает ответ: в работе
@@ -147,6 +155,19 @@ class BotAPI:
             (:class:`sukarisebot.RecordingRequester`).
         """
         self._requester = requester
+        self._get_my_id = get_my_id
+        self._schedule_callback = schedule_callback
+
+    @property
+    def my_id(self) -> str:
+        """Идентификатор бота; имя сохранено для кода, перенесённого с Highrise.
+
+        :raises NotConnected: сессия бота ещё не получена.
+        """
+        user_id = None if self._get_my_id is None else self._get_my_id()
+        if user_id is None:
+            raise NotConnected("ID бота появится после подключения к комнате")
+        return user_id
 
     # ---- чат ------------------------------------------------------------------
 
@@ -389,29 +410,18 @@ class BotAPI:
         """Выдать или отобрать права модератора и дизайнера.
 
         .. note::
-           Сервер SukaRise не позволяет ботам менять права в комнате: это могут
-           только владелец и персонал. Вызов всегда заканчивается
-           :class:`ResponseError`. Метод оставлен для совместимости с кодом,
-           написанным под официальный SDK Highrise.
+           Боты SukaRise не могут менять права в комнате. Метод оставлен для
+           совместимости и сразу выбрасывает :class:`NotSupported`, не отправляя
+           запрос.
 
         Запрос ``ChangeRoomPrivilegeRequest``, категория лимита ``moderate``.
 
         :param user_id: чьи права меняются.
         :param moderator: ``True`` — выдать, ``False`` — отобрать, ``None`` — не менять.
         :param designer: то же для права дизайнера.
-        :raises InvalidArgument: пустой идентификатор.
-        :raises ResponseError: всегда на сервере SukaRise.
-        :raises NotConnected: нет соединения.
-        :raises RequestTimeout: сервер не ответил.
+        :raises NotSupported: локальная несовместимость; запрос не отправляется.
         """
-        await self._requester.request(
-            "ChangeRoomPrivilegeRequest",
-            "moderate",
-            {
-                "user_id": _non_empty(user_id, "ID пользователя"),
-                "permissions": {"moderator": moderator, "designer": designer},
-            },
-        )
+        raise NotSupported("room privilege changes are not supported for SukaRise bots")
 
     async def moderate(self, user_id: str, action: ModerationAction, *, seconds: int | None = None) -> None:
         """Выгнать, заблокировать, разблокировать или заглушить человека в комнате.
@@ -578,7 +588,15 @@ class BotAPI:
         )
         return protocol.messages(frame)
 
-    async def send_message(self, conversation_id: str, content: str) -> None:
+    async def send_message(
+        self,
+        conversation_id: str,
+        content: str,
+        message_type: Literal["text", "invite", "media"] = "text",
+        room_id: str | None = None,
+        world_id: str | None = None,
+        media_id: str | None = None,
+    ) -> None:
         """Ответить в личном диалоге, в котором бот уже участвует.
 
         Бот отвечает, а не начинает разговор: первым пишет человек. Текст длиннее
@@ -593,6 +611,8 @@ class BotAPI:
         :raises NotConnected: нет соединения.
         :raises RequestTimeout: сервер не ответил.
         """
+        if message_type != "text" or room_id is not None or world_id is not None or media_id is not None:
+            raise NotSupported("SukaRise direct conversations support text messages only; invite and media variants are unavailable")
         _bounded(conversation_id, "ID диалога", CONVERSATION_ID_LENGTH)
         for chunk in split_message(_non_empty(content, "сообщение"), MESSAGE_LIMIT):
             await self._requester.request(
@@ -601,7 +621,14 @@ class BotAPI:
                 {"conversation_id": conversation_id, "content": chunk, "type": "text"},
             )
 
-    async def send_bulk_message(self, user_ids: Sequence[str], content: str) -> None:
+    async def send_bulk_message(
+        self,
+        user_ids: Sequence[str],
+        content: str,
+        message_type: Literal["text", "invite"] = "text",
+        room_id: str | None = None,
+        world_id: str | None = None,
+    ) -> None:
         """Написать до 100 людям, с которыми у бота уже есть личный диалог.
 
         Тем, кто боту ещё не писал, сообщение не уходит. Если оно не дошло ни до
@@ -618,6 +645,8 @@ class BotAPI:
         :raises NotConnected: нет соединения.
         :raises RequestTimeout: сервер не ответил.
         """
+        if message_type != "text" or room_id is not None or world_id is not None:
+            raise NotSupported("SukaRise bulk direct messages support text only; invite variants are unavailable")
         if not user_ids or len(user_ids) > BULK_RECIPIENTS:
             raise InvalidArgument(f"получателей должно быть от 1 до {BULK_RECIPIENTS}")
         text = _non_empty(content, "сообщение").strip()
@@ -742,3 +771,309 @@ class BotAPI:
             "info",
             {"outfit": [protocol.item_body(item) for item in items]},
         )
+
+    # ---- имена, совместимые с официальным SDK Highrise -------------------------
+
+    async def send_whisper(self, user_id: str, message: str) -> None:
+        """
+        Отправить шёпот; имя метода сохранено для совместимости с Highrise.
+
+        :raises InvalidArgument: неверно указаны пользователь или текст.
+        :raises ResponseError: сервер отклонил шёпот.
+        :raises NotConnected: бот не подключён.
+        :raises RequestTimeout: сервер не ответил.
+        """
+        await self.whisper(user_id, message)
+
+    async def set_indicator(self, icon: str | None) -> Never:
+        """Highrise indicator operation; support in the SukaRise protocol is unconfirmed.
+
+        :raises NotSupported: SukaRise compatibility has not been confirmed.
+        """
+        raise NotSupported("set_indicator has no confirmed equivalent in the SukaRise bot protocol")
+
+    async def get_backpack(self, user_id: str) -> Never:
+        """Highrise backpack operation; the SukaRise server does not support backpacks.
+
+        :raises NotSupported: the SukaRise server has no backpack operation.
+        """
+        raise NotSupported("get_backpack is not supported by the SukaRise server")
+
+    async def change_backpack(self, user_id: str, changes: dict[str, int]) -> Never:
+        """Highrise backpack operation; the SukaRise server does not support backpacks.
+
+        :raises NotSupported: the SukaRise server has no backpack operation.
+        """
+        raise NotSupported("change_backpack is not supported by the SukaRise server")
+
+    async def move_user_to_room(self, user_id: str, room_id: str) -> Never:
+        """Highrise cross-room transfer; the SukaRise server does not support it.
+
+        :raises NotSupported: the SukaRise server cannot move people between rooms.
+        """
+        raise NotSupported("move_user_to_room is not supported by the SukaRise server")
+
+    async def get_voice_status(self) -> Never:
+        """Highrise voice status; the SukaRise server does not provide voice chat.
+
+        :raises NotSupported: the SukaRise server has no voice-chat status.
+        """
+        raise NotSupported("voice chat is not supported by the SukaRise server")
+
+    async def add_user_to_voice(self, user_id: str) -> Never:
+        """Highrise voice invitation; the SukaRise server does not provide voice chat.
+
+        :raises NotSupported: the SukaRise server has no voice-chat operation.
+        """
+        raise NotSupported("voice chat is not supported by the SukaRise server")
+
+    async def remove_user_from_voice(self, user_id: str) -> Never:
+        """Highrise voice removal; the SukaRise server does not provide voice chat.
+
+        :raises NotSupported: the SukaRise server has no voice-chat operation.
+        """
+        raise NotSupported("voice chat is not supported by the SukaRise server")
+
+    async def buy_voice_time(self, payment: Literal["bot_wallet_only"] = "bot_wallet_only") -> Never:
+        """Highrise paid voice service; the SukaRise server does not support it.
+
+        :raises NotSupported: the SukaRise server has no paid voice service.
+        """
+        raise NotSupported("buy_voice_time is not supported by the SukaRise server")
+
+    async def buy_room_boost(
+        self,
+        payment: Literal["bot_wallet_only"] = "bot_wallet_only",
+        amount: int = 1,
+    ) -> Never:
+        """Highrise paid room service; the SukaRise server does not support it.
+
+        :raises NotSupported: the SukaRise server has no paid room service.
+        """
+        raise NotSupported("buy_room_boost is not supported by the SukaRise server")
+
+    async def message_media_upload(self, media: object) -> Never:
+        """Highrise media-upload flow; the SukaRise server has no supported media messaging.
+
+        :raises NotSupported: SukaRise direct messages are text-only.
+        """
+        raise NotSupported("message_media_upload is not supported by the SukaRise server")
+
+    async def send_emote(self, emote_id: str, target_user_id: str | None = None) -> None:
+        """
+        Сыграть эмоцию; парные эмоции на сервере SukaRise недоступны.
+
+        :raises InvalidArgument: неверно указан идентификатор эмоции.
+        :raises ResponseError: сервер отклонил эмоцию.
+        :raises NotConnected: бот не подключён.
+        :raises RequestTimeout: сервер не ответил.
+        """
+        await self.emote(emote_id, target_user_id=target_user_id)
+
+    async def send_channel(self, message: str, tags: Iterable[str] = ()) -> None:
+        """
+        Отправить скрытое сообщение другим ботам; имя метода совместимо с Highrise.
+
+        :raises InvalidArgument: текст или метки превышают допустимые пределы.
+        :raises ResponseError: сервер отклонил сообщение.
+        :raises NotConnected: бот не подключён.
+        :raises RequestTimeout: сервер не ответил.
+        """
+        await self.channel(message, tags=tags)
+
+    async def walk_to(self, destination: Location) -> None:
+        """
+        Перейти в точку или сесть на место мебели; выбор зависит от типа позиции.
+
+        :raises InvalidArgument: позиция или место заданы неверно.
+        :raises ResponseError: сервер отклонил перемещение.
+        :raises NotConnected: бот не подключён.
+        :raises RequestTimeout: сервер не ответил.
+        """
+        if isinstance(destination, AnchorPosition):
+            await self.sit_on(destination)
+        else:
+            await self.move_to(destination)
+
+    async def teleport(self, user_id: str, dest: Position) -> None:
+        """
+        Мгновенно переместить человека; имя метода сохранено для совместимости с Highrise.
+
+        :raises InvalidArgument: неверно указаны пользователь или позиция.
+        :raises ResponseError: нет прав модератора либо сервер отклонил перемещение.
+        :raises NotConnected: бот не подключён.
+        :raises RequestTimeout: сервер не ответил.
+        """
+        await self.teleport_user(user_id, dest)
+
+    async def get_room_users(self) -> list[RoomUser]:
+        """
+        Получить список людей в комнате; имя метода совместимо с Highrise.
+
+        :raises ResponseError: сервер отклонил запрос.
+        :raises NotConnected: бот не подключён.
+        :raises RequestTimeout: сервер не ответил.
+        """
+        return await self.list_room_users()
+
+    async def get_wallet(self) -> list[CurrencyItem]:
+        """
+        Получить кошелёк бота; имя метода совместимо с Highrise.
+
+        :raises ResponseError: сервер отклонил запрос.
+        :raises NotConnected: бот не подключён.
+        :raises RequestTimeout: сервер не ответил.
+        """
+        return await self.wallet()
+
+    async def get_room_privilege(self, user_id: str) -> RoomPermissions:
+        """
+        Узнать права пользователя в комнате; имя метода совместимо с Highrise.
+
+        :raises InvalidArgument: ID пуст.
+        :raises ResponseError: сервер отклонил запрос.
+        :raises NotConnected: бот не подключён.
+        :raises RequestTimeout: сервер не ответил.
+        """
+        return await self.privileges(user_id)
+
+    async def change_room_privilege(self, user_id: str, permissions: RoomPermissions) -> None:
+        """
+        Изменить права пользователя; операция в SukaRise не поддерживается.
+
+        :raises NotSupported: боты не могут менять права; запрос не отправляется.
+        """
+        await self.set_privileges(user_id, moderator=permissions.moderator, designer=permissions.designer)
+
+    async def moderate_room(
+        self, user_id: str, action: ModerationAction | Literal["unmute"], action_length: int | None = None
+    ) -> None:
+        """
+        Выполнить действие модерации с параметрами Highrise.
+
+        :raises InvalidArgument: неверны действие, срок или ID.
+        :raises ResponseError: нет прав модератора либо сервер отклонил действие.
+        :raises NotConnected: бот не подключён.
+        :raises RequestTimeout: сервер не ответил.
+        """
+        if action == "unmute":
+            await self.unban(user_id)
+            return
+        await self.moderate(user_id, action, seconds=action_length)
+
+    async def unmute(self, user_id: str) -> None:
+        """
+        Снять ограничение чата действием ``unban``, которое принимает сервер SukaRise.
+
+        :raises InvalidArgument: ID пуст.
+        :raises ResponseError: нет прав модератора либо сервер отклонил действие.
+        :raises NotConnected: бот не подключён.
+        :raises RequestTimeout: сервер не ответил.
+        """
+        await self.unban(user_id)
+
+    async def tip_user(self, user_id: str, tip: GoldBar) -> bool:
+        """Дать чаевые золотом бота; имя метода сохранено для совместимости с Highrise.
+
+        Возвращает ``True`` при успехе и ``False``, если золота не хватило.
+
+        :raises InvalidArgument: неверно указаны получатель или размер чаевых.
+        :raises ResponseError: сервер отклонил чаевые.
+        :raises NotConnected: бот не подключён.
+        :raises RequestTimeout: сервер не ответил.
+        """
+        return await self.tip(user_id, tip)
+
+    async def get_user_outfit(self, user_id: str) -> list[Item]:
+        """
+        Получить наряд пользователя; имя метода совместимо с Highrise.
+
+        :raises InvalidArgument: ID пуст.
+        :raises ResponseError: сервер отклонил запрос.
+        :raises NotConnected: бот не подключён.
+        :raises RequestTimeout: сервер не ответил.
+        """
+        return await self.outfit_of(user_id)
+
+    async def get_my_outfit(self) -> list[Item]:
+        """
+        Получить наряд бота по имени метода Highrise.
+
+        :raises NotConnected: сессия бота ещё не получена.
+        :raises ResponseError: сервер отклонил запрос.
+        :raises RequestTimeout: сервер не ответил.
+        """
+        return await self.outfit_of(self.my_id)
+
+    async def get_inventory(self) -> list[Item]:
+        """
+        Получить гардероб бота; имя метода совместимо с Highrise.
+
+        :raises ResponseError: сервер отклонил запрос.
+        :raises NotConnected: бот не подключён.
+        :raises RequestTimeout: сервер не ответил.
+        """
+        return await self.inventory()
+
+    async def set_outfit(self, outfit: Sequence[Item]) -> None:
+        """
+        Полностью заменить наряд бота; имя метода совместимо с Highrise.
+
+        :raises InvalidArgument: наряд не прошёл локальную проверку.
+        :raises ResponseError: сервер отклонил наряд.
+        :raises NotConnected: бот не подключён.
+        :raises RequestTimeout: сервер не ответил.
+        """
+        await self.wear(outfit)
+
+    async def get_conversations(self, not_joined: bool = False, last_id: str | None = None) -> ConversationPage:
+        """
+        Получить страницу личных диалогов; параметры соответствуют вызову Highrise.
+
+        :raises ResponseError: сервер отклонил запрос.
+        :raises NotConnected: бот не подключён.
+        :raises RequestTimeout: сервер не ответил.
+        """
+        return await self.conversations(not_joined=not_joined, last_id=last_id)
+
+    async def get_messages(self, conversation_id: str, last_id: str | None = None) -> list[DirectMessage]:
+        """
+        Прочитать сообщения диалога; ``last_id`` преобразуется в ``last_message_id``.
+
+        :raises InvalidArgument: неверный ID диалога.
+        :raises ResponseError: сервер отклонил запрос.
+        :raises NotConnected: бот не подключён.
+        :raises RequestTimeout: сервер не ответил.
+        """
+        return await self.messages(conversation_id, last_message_id=last_id)
+
+    async def send_message_bulk(
+        self,
+        user_ids: Sequence[str],
+        content: str,
+        message_type: Literal["text", "invite"] = "text",
+        room_id: str | None = None,
+        world_id: str | None = None,
+    ) -> None:
+        """
+        Отправить текст нескольким людям; в SukaRise поддерживается только текст.
+
+        :raises InvalidArgument: неверны список получателей или текст.
+        :raises ResponseError: сообщение не доставлено либо сервер отклонил запрос.
+        :raises NotConnected: бот не подключён.
+        :raises RequestTimeout: сервер не ответил.
+        """
+        await self.send_bulk_message(user_ids, content, message_type, room_id, world_id)
+
+    def call_in(self, callback: Callable[[], Awaitable[None] | None], delay: float) -> None:
+        """
+        Запланировать синхронный или асинхронный callback с задержкой под именем Highrise.
+
+        :raises InvalidArgument: задержка отрицательная или не является конечным числом.
+        :raises NotConnected: планировщик бота недоступен.
+        """
+        if not math.isfinite(delay) or delay < 0:
+            raise InvalidArgument("задержка должна быть конечным неотрицательным числом")
+        if self._schedule_callback is None:
+            raise NotConnected("call_in доступен только через работающий Bot")
+        self._schedule_callback(callback, delay)

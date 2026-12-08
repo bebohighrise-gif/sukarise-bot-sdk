@@ -20,6 +20,7 @@ SukaRiseError
 │   └── RateLimited
 ├── RequestTimeout
 ├── NotConnected
+├── NotSupported
 ├── ProtocolError
 └── InvalidArgument (also a ValueError)
 ```
@@ -31,6 +32,7 @@ SukaRiseError
 | `RateLimited` | `message` | Сервер отказал из-за лимита частоты, и несколько повторов SDK не помогли. Запрос **не выполнялся**. Наследует `ResponseError`. | Реже слать запросы; повторить позже. Подробнее — в разделе «Лимит частоты» ниже. |
 | `RequestTimeout` | — | Сервер не ответил за 10 секунд. Запрос мог выполниться. | Если действие нельзя повторять вслепую (чаевые, покупка), сначала проверьте результат (`await api.gold()`). |
 | `NotConnected` | — | `bot.api` вне работающего бота; запрос во время переподключения; обрыв посреди запроса. | Дождаться подключения; в таймерах проверять `self.connected`. |
+| `NotSupported` | — | операция совместимости недоступна или не подтверждена в SukaRise. Исключение возникает локально; запрос не отправляется. | Не повторять вызов на том же сервере; использовать доступную операцию SukaRise или подтверждённый сервис. |
 | `ConnectionRefused` | `message`, `do_not_reconnect` | Сервер не принял подключение или оборвал сессию. Выходит из `run`/`start`. | Таблица «Отказы при подключении» ниже. |
 | `ProtocolError` | — | Сервер прислал непонятный кадр. Одиночный кадр SDK пропускает и пишет в журнал. | Обычно ничего: сообщите о проблеме, если повторяется. |
 
@@ -138,15 +140,17 @@ HTTP-ответах.
 | `That item does not exist` / `That item is not sold to bots` / `That item is not available right now` / `That item is only for players with SukaRise PREMIUM` / `Bots can buy only items sold for gold` / `The bot cannot hold more items` / `The shop is unavailable right now` | Покупка невозможна. Нехватка золота — не отказ: `buy_item` возвращает `False`. |
 | `The bot's owner needs an active PREMIUM subscription to change the bot's outfit` | Без PREMIUM у владельца смена наряда запрещена. |
 | `Unknown item: …` / `The outfit is empty` / `The outfit has too many items` / `The outfit has an item without an id` / `The outfit is missing a … item` / `The outfit wears two … items; a bot wears one of each basic part` / `The outfit does not cover the body…` | Наряд не прошёл проверку сервера. |
-| `Bots cannot change room privileges; the room owner does that` / `Changing room privileges from bots is not available yet` | `set_privileges` всегда отказывает: права в комнате меняют только владелец и персонал. |
+| `Bots cannot change room privileges; the room owner does that` / `Changing room privileges from bots is not available yet` | Текст старого/прямого отказа сервера. SDK 0.5.0 локально выбрасывает `NotSupported` для `set_privileges` и не отправляет запрос. |
 | `The conversation does not exist` / `Bots take part in direct conversations only` / `The bot cannot write to this conversation` | Диалога нет, он не личный или бот не может в него писать. |
 | `The bot has no open conversation with these users: bots answer people who wrote first` | `send_bulk_message`: бот пишет только тем, кто уже писал ему. |
 | `This request is not supported on this server` | Эта операция сервером не поддерживается. |
 | `Internal error` | Внутренняя ошибка сервера. |
 
-Некоторые действия **всегда** отказывают ботам на SukaRise: `set_privileges`, голосовой
-чат, рюкзак, платные услуги комнаты, перенос людей в другую комнату, медиа-сообщения.
-SDK не предоставляет для них методов, кроме `set_privileges`.
+Слой совместимости Highrise явно представляет неподдерживаемые возможности: методы `set_indicator`,
+операций с рюкзаком и голосом, платных услуг комнаты, переноса между комнатами, загрузки медиа,
+смены прав и приглашений/медиа вместо текста выбрасывают `NotSupported` локально и не отправляют
+запрос. Отдельный `WebAPI` Highrise и hook `on_voice_change` также fail-closed: сервер не предоставляет
+нужные сервис или события. См. [таблицу совместимости](api.md#явно-неподдерживаемые-операции-highrise).
 
 ## Журнал
 

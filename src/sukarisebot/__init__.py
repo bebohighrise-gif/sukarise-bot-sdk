@@ -33,6 +33,7 @@ from .errors import (
     ConnectionRefused,
     InvalidArgument,
     NotConnected,
+    NotSupported,
     ProtocolError,
     RateLimited,
     RequestTimeout,
@@ -78,8 +79,14 @@ from .outfit import category_of, outfit_problems
 from .room import Room
 from .storage import JsonStore, JsonValue
 from .testing import Harness, RecordingRequester, Sent
+from .webapi_compat import WebAPI
 
-__version__ = "0.3.0"
+BaseBot = Bot
+"""Nombre de compatibilidad para :class:`Bot` en proyectos migrados de Highrise."""
+Highrise = BotAPI
+"""Nombre de compatibilidad para la API de acciones :class:`BotAPI`."""
+
+__version__ = "0.5.0"
 """Версия SDK."""
 
 __all__ = [
@@ -92,6 +99,7 @@ __all__ = [
     "MODERATION_ACTIONS",
     "REACTIONS",
     "AnchorPosition",
+    "BaseBot",
     "Bot",
     "BotAPI",
     "ChannelEvent",
@@ -112,6 +120,7 @@ __all__ = [
     "Facing",
     "GoldBar",
     "Harness",
+    "Highrise",
     "InvalidArgument",
     "Item",
     "JsonStore",
@@ -121,6 +130,7 @@ __all__ = [
     "ModerationAction",
     "ModerationEvent",
     "NotConnected",
+    "NotSupported",
     "Phrases",
     "Position",
     "ProtocolError",
@@ -144,6 +154,7 @@ __all__ = [
     "UserJoinedEvent",
     "UserLeftEvent",
     "UserMovedEvent",
+    "WebAPI",
     "category_of",
     "command",
     "every",

@@ -6,7 +6,40 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 [semantic versioning](https://semver.org/). While the major version is 0, changes of behaviour
 may also come in minor versions; they are always listed here.
 
-## Unreleased
+## 0.5.0 — 2026-12-08
+
+### Added
+
+- `NotSupported` and explicit compatibility stubs for Highrise operations without a confirmed SukaRise equivalent; they fail locally without sending a request.
+- A fail-closed `WebAPI` facade on `bot.webapi` and as a package export, preserving the separate Highrise HTTP method names without fabricating responses.
+- The `on_voice_change` compatibility hook and explicit rejection of unsupported voice, backpack, room-service, cross-room and media operations.
+- Highrise 25.1.0 import aliases, text/invite/media validation, tests and synchronized compatibility documentation in English, Russian and Brazilian Portuguese.
+
+### Changed
+
+- `set_privileges` and `change_room_privilege` now raise `NotSupported` locally instead of waiting for a server refusal; no frame is sent.
+- Highrise invite/media direct-message variants now fail locally; only text-only SukaRise direct messaging is sent.
+
+### Compatibility limits
+
+- Voice events/actions, backpacks, paid room services, cross-room transfer, media upload, privilege changes and `set_indicator` cannot run on the documented SukaRise server; `set_indicator` support is unconfirmed.
+- WebAPI endpoints have no confirmed SukaRise equivalent. Highrise runners, `TaskGroup` lifecycle and frame/response wrapper types are not emulated; portable calls retain SukaRise models and exceptions.
+
+## 0.4.0 — 2026-12-08
+
+### Added
+
+- Highrise-compatible method names on `BotAPI` and the `Bot.highrise` alias for every operation
+  supported by the SukaRise bot protocol. Return values and exceptions remain native to SukaRise.
+- The one-time `Bot.before_start` hook and `call_in` delayed callback (sync or async), with callback
+  tasks cancelled when the bot stops.
+- Tests and documentation mapping the Highrise 25.1.0 bot API to SukaRise and listing server limits.
+
+### Compatibility limits
+
+- Voice, backpack, room-to-room moves, paid room services, media/invite messaging, paired emotes,
+  privilege changes and the Highrise-only WebAPI remain unported where SukaRise has no supported
+  equivalent. `set_indicator` is not documented by the SukaRise protocol and is left unimplemented.
 
 ## 0.3.0 — 2026-11-12
 

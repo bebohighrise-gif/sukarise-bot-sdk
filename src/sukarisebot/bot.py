@@ -22,7 +22,7 @@ import logging
 import os
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Final, cast
+from typing import Final, Literal, cast
 
 import aiohttp
 
@@ -30,7 +30,7 @@ from .api import BotAPI
 from .commands import Command, CommandHandler, Commands, Context, Phrases
 from .decorators import COMMAND_MARK, EVERY_MARK, CommandSpec
 from .engine import DEFAULT_URL, Engine, Requester
-from .errors import InvalidArgument, NotConnected
+from .errors import InvalidArgument, NotConnected, NotSupported
 from .models import (
     ChannelEvent,
     ChatEvent,
@@ -50,6 +50,7 @@ from .models import (
     UserMovedEvent,
 )
 from .room import Room
+from .webapi_compat import WebAPI
 
 log = logging.getLogger("sukarisebot")
 
@@ -143,11 +144,13 @@ class Bot:
         self._commands = Commands(phrases=self.phrases)
         self._session: SessionMetadata | None = None
         self._api: BotAPI | None = None
+        self._webapi = WebAPI()
         self._engine: Engine | None = None
         self._clean_room = False
         self._waiters: list[_Waiter] = []
         self._schedules: list[_Schedule] = []
         self._tasks: list[asyncio.Task[None]] = []
+        self._schedules_started = False
         self._user_state: dict[str, dict[str, object]] = {}
         self._http: aiohttp.ClientSession | None = None
         self._install_marked_methods()
@@ -185,6 +188,26 @@ class Bot:
         if self._api is None:
             raise NotConnected("бот не запущен: запустите его через run() или start()")
         return self._api
+
+    @property
+    def highrise(self) -> BotAPI:
+        """Совместимое имя для :attr:`api`, чтобы проще переносить ботов с Highrise.
+
+        Поддерживает операции, которые есть у сервера SukaRise. Отдельный
+        ``self.webapi`` сохранён как fail-closed фасад и выбрасывает
+        :class:`NotSupported`, поскольку совместимость HTTP API не подтверждена.
+
+        :raises NotConnected: бот ещё не запущен.
+        """
+        return self.api
+
+    @property
+    def webapi(self) -> WebAPI:
+        """Имена методов Highrise WebAPI; каждый вызов явно выбрасывает NotSupported.
+
+        Это отдельный HTTP-сервис Highrise, для которого аналог SukaRise не подтверждён.
+        """
+        return self._webapi
 
     @property
     def owner_id(self) -> str | None:
@@ -353,9 +376,10 @@ class Bot:
             reconnect=reconnect,
         )
         self._engine = engine
-        self._api = BotAPI(engine)
+        self._api = self._api_for(engine)
         self._clean_room = clean_room
         try:
+            await self.before_start()
             await engine.run()
         finally:
             await self._stop_schedules()
@@ -395,6 +419,15 @@ class Bot:
             await self._engine.stop()
 
     # ---- обработчики, которые вы переопределяете -----------------------------------
+
+    async def before_start(self) -> None:
+        """Однократная настройка перед первой попыткой соединения.
+
+        Этот хук соответствует ``BaseBot.before_start`` в Highrise, но без его
+        объекта ``TaskGroup``. Он вызывается один раз на каждый ``run``; после
+        переподключений вызывается ``on_start``. Для отложенного вызова используйте
+        ``self.highrise.call_in(callback, delay)``.
+        """
 
     async def on_start(self, session: SessionMetadata) -> None:
         """Бот вошёл в комнату. Вызывается заново после каждого переподключения.
@@ -510,6 +543,18 @@ class Bot:
         :param item: что отдано.
         """
 
+    async def on_voice_change(
+        self,
+        users: list[tuple[User, Literal["voice", "muted"]]],
+        seconds_left: int,
+    ) -> None:
+        """Совместимый hook Highrise; события голоса сервер SukaRise не передаёт.
+
+        Базовая реализация явно сообщает о неподдерживаемой возможности. Даже
+        переопределённый hook не подписывается на события и не будет вызван сервером.
+        """
+        raise NotSupported("on_voice_change cannot run: the SukaRise server does not provide voice events")
+
     async def on_message(self, user_id: str, conversation_id: str, is_new_conversation: bool) -> None:
         """Человек написал боту личное сообщение (в диалоге вне комнаты).
 
@@ -564,9 +609,17 @@ class Bot:
 
     def _attach(self, requester: Requester, session: SessionMetadata, clean_room: bool) -> None:
         """Подключить бота к любому requester, например к тестовому стенду. Вместо run()."""
-        self._api = BotAPI(requester)
         self._session = session
+        self._api = self._api_for(requester)
         self._clean_room = clean_room
+
+    def _api_for(self, requester: Requester) -> BotAPI:
+        """Создать API с привязанными ID сессии и планировщиком этого бота."""
+        return BotAPI(
+            requester,
+            get_my_id=lambda: None if self._session is None else self._session.user_id,
+            schedule_callback=self._schedule_callback,
+        )
 
     def _subscriptions(self, *, clean_room: bool = False) -> frozenset[str]:
         cls = type(self)
@@ -669,8 +722,9 @@ class Bot:
                 future.set_result(event)
 
     def _start_schedules(self) -> None:
-        if self._tasks:
+        if self._schedules_started:
             return
+        self._schedules_started = True
         for schedule in self._schedules:
             self._tasks.append(asyncio.create_task(self._tick(schedule), name=f"sukarisebot-every-{schedule.seconds:g}s"))
 
@@ -681,12 +735,36 @@ class Bot:
                 await self._guard(None, schedule.handler())
 
     async def _stop_schedules(self) -> None:
-        for task in self._tasks:
+        tasks = self._tasks
+        self._tasks = []
+        for task in tasks:
             task.cancel()
-        for task in self._tasks:
+        for task in tasks:
             with contextlib.suppress(asyncio.CancelledError):
                 await task
-        self._tasks.clear()
+        self._schedules_started = False
+
+    def _schedule_callback(self, callback: Callable[[], Awaitable[None] | None], delay: float) -> None:
+        """Создать отложенную задачу и включить её в жизненный цикл бота."""
+        task = asyncio.create_task(self._call_later(callback, delay), name=f"sukarisebot-call-in-{delay:g}s")
+        self._tasks.append(task)
+        task.add_done_callback(self._forget_task)
+
+    async def _call_later(self, callback: Callable[[], Awaitable[None] | None], delay: float) -> None:
+        """Подождать и передать ошибки callback обработчику ошибок бота."""
+        await asyncio.sleep(delay)
+        await self._guard(None, self._invoke_callback(callback))
+
+    async def _invoke_callback(self, callback: Callable[[], Awaitable[None] | None]) -> None:
+        """Вызвать обычную функцию или дождаться результата корутины."""
+        result = callback()
+        if inspect.isawaitable(result):
+            await result
+
+    def _forget_task(self, task: asyncio.Task[None]) -> None:
+        """Удалить завершённую отложенную задачу из списка задач."""
+        with contextlib.suppress(ValueError):
+            self._tasks.remove(task)
 
     async def _guard(self, event: Event | None, work: Awaitable[None]) -> None:
         """Дождаться кода бота. Сбой уходит в ``on_error`` и не останавливает диспетчер."""

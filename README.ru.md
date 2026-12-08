@@ -118,9 +118,22 @@ pip install "sukarisebot @ git+https://github.com/fluxuscode/sukarise-bot-sdk.gi
 | Личные сообщения | да | да |
 | Кошелёк, гардероб, наряд, покупки за золото | да | да |
 
-Недоступно ботам на сервере SukaRise: парные эмоции, смена прав в комнате
-(`set_privileges` всегда отказывает), голосовой чат, рюкзак, платные услуги комнаты,
-перенос людей в другую комнату, медиа-сообщения.
+Документированный сервер SukaRise не поддерживает парные эмоции. Псевдонимы неподдерживаемых
+операций локально выбрасывают `NotSupported` до отправки кадра: смена прав (`set_privileges`,
+`change_room_privilege`), голос (`get_voice_status`, `add_user_to_voice`, `remove_user_from_voice`,
+`on_voice_change`), рюкзак (`get_backpack`, `change_backpack`), платные услуги комнаты
+(`buy_voice_time`, `buy_room_boost`), перенос между комнатами (`move_user_to_room`) и загрузка медиа
+(`message_media_upload`). `set_indicator` также представлен, но его поддержка не подтверждена:
+этого метода нет в документированном протоколе. Личные сообщения SukaRise содержат только текст;
+варианты приглашения/медиа у `send_message` и приглашения у `send_message_bulk` тоже локально
+выбрасывают `NotSupported`. Парную эмоцию нельзя определить по одному ID, поэтому отказ сервера
+передаётся как `ResponseError`.
+
+Отдельный HTTP `WebAPI` Highrise доступен как `bot.webapi` и экспорт `WebAPI`, но все его методы
+выбрасывают `NotSupported`: аналог SukaRise не подтверждён. Для переноса
+`from sukarisebot import BaseBot, Highrise, WebAPI, NotSupported` предоставляет псевдонимы `Bot` и
+`BotAPI`, сохраняя результаты и исключения SukaRise. См. [сопоставление имён Highrise](docs/ru/api.md#имена-совместимые-с-highrise)
+и [явно неподдерживаемые операции](docs/ru/api.md#явно-неподдерживаемые-операции-highrise).
 
 ## Язык текстов в SDK
 

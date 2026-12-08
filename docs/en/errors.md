@@ -20,6 +20,7 @@ SukaRiseError
 │   └── RateLimited
 ├── RequestTimeout
 ├── NotConnected
+├── NotSupported
 ├── ProtocolError
 └── InvalidArgument (also a ValueError)
 ```
@@ -31,6 +32,7 @@ SukaRiseError
 | `RateLimited` | `message` | The server refused because of the rate limit, and several retries by the SDK did not help. The request **did not run**. Inherits `ResponseError`. | Send requests less often; try again later. More in the "Rate limit" section below. |
 | `RequestTimeout` | — | The server did not answer within 10 seconds. The request may have been carried out. | If the action must not be repeated blindly (a tip, a purchase), check the result first (`await api.gold()`). |
 | `NotConnected` | — | `bot.api` used outside a running bot; a request during reconnection; a break in the middle of a request. | Wait for the connection; in timers check `self.connected`. |
+| `NotSupported` | — | a compatibility operation is unavailable or unconfirmed on SukaRise. The exception is raised locally; no request is sent. | Do not retry against the same server; use an available SukaRise operation or another confirmed service. |
 | `ConnectionRefused` | `message`, `do_not_reconnect` | The server did not accept the connection or ended the session. It comes out of `run`/`start`. | See the "Refusals when connecting" table below. |
 | `ProtocolError` | — | The server sent a frame the SDK does not understand. The SDK skips a single such frame and logs it. | Usually nothing: report the problem if it repeats. |
 
@@ -138,15 +140,17 @@ Typical texts a bot may see in `error.message`:
 | `That item does not exist` / `That item is not sold to bots` / `That item is not available right now` / `That item is only for players with SukaRise PREMIUM` / `Bots can buy only items sold for gold` / `The bot cannot hold more items` / `The shop is unavailable right now` | The purchase is impossible. Not having enough gold is not a refusal: `buy_item` returns `False`. |
 | `The bot's owner needs an active PREMIUM subscription to change the bot's outfit` | Changing the outfit is forbidden without PREMIUM on the owner. |
 | `Unknown item: …` / `The outfit is empty` / `The outfit has too many items` / `The outfit has an item without an id` / `The outfit is missing a … item` / `The outfit wears two … items; a bot wears one of each basic part` / `The outfit does not cover the body…` | The outfit did not pass the server's check. |
-| `Bots cannot change room privileges; the room owner does that` / `Changing room privileges from bots is not available yet` | `set_privileges` always refuses: only the owner and the staff change rights in a room. |
+| `Bots cannot change room privileges; the room owner does that` / `Changing room privileges from bots is not available yet` | Legacy/raw-server refusal text. SDK 0.5.0 raises `NotSupported` locally for `set_privileges`; it sends no request. |
 | `The conversation does not exist` / `Bots take part in direct conversations only` / `The bot cannot write to this conversation` | There is no such conversation, it is not a direct one, or the bot cannot write to it. |
 | `The bot has no open conversation with these users: bots answer people who wrote first` | `send_bulk_message`: the bot writes only to people who have already written to it. |
 | `This request is not supported on this server` | The server does not support this operation. |
 | `Internal error` | An internal server error. |
 
-Some actions **always** refuse bots on SukaRise: `set_privileges`, voice chat, the backpack, paid
-room services, moving people to another room, media messages. The SDK has no methods for them,
-except `set_privileges`.
+The Highrise compatibility layer represents unsupported features explicitly: methods for
+`set_indicator`, backpack operations, voice operations, paid room services, cross-room transfers,
+media upload, privilege changes and non-text invite/media messaging raise `NotSupported` locally and
+send no request. The separate Highrise `WebAPI` and `on_voice_change` hook also fail closed; the
+server does not provide the required service or events. See the [compatibility table](api.md#highrise-operations-explicitly-not-supported).
 
 ## Log
 

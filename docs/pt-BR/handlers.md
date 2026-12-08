@@ -4,6 +4,8 @@
 
 Um manipulador é um método da classe do bot no formato `async def on_...`. Todos eles são
 definidos em `Bot` e **não fazem nada por padrão**, então você sobrescreve só os que precisa.
+Além dos manipuladores de eventos, o hook `before_start` é chamado uma vez antes da primeira
+tentativa de conexão de cada `run`.
 
 ```python
 from sukarisebot import Bot, Location, User
@@ -31,6 +33,7 @@ Regras comuns a todos os manipuladores:
 
 | Manipulador | Quando é chamado | Evento | Assinatura | Em 3D |
 |---|---|---|---|---|
+| [`before_start()`](#before_start) | uma vez antes da primeira tentativa de conexão em cada `run` | — | — | sim |
 | [`on_start(session)`](#on_start) | o bot entrou na sala; de novo após cada reconexão | `SessionMetadata` | — | sim |
 | [`on_chat(user, message)`](#on_chat) | uma fala no chat público | `ChatEvent` | `chat` | sim |
 | [`on_whisper(user, message)`](#on_whisper) | um sussurro dirigido ao bot | `ChatEvent` | `chat` | sim |
@@ -43,6 +46,7 @@ Regras comuns a todos os manipuladores:
 | [`on_moderate(moderator_id, target_user_id, moderation_type, duration)`](#on_moderate) | moderação na sala | `ModerationEvent` | `moderation` | sim |
 | [`on_tip(sender, receiver, item)`](#on_tip) | uma gorjeta na sala | `TipEvent` | `tip_reaction` | sim |
 | [`on_message(user_id, conversation_id, is_new_conversation)`](#on_message) | uma pessoa escreveu uma mensagem direta ao bot | `MessageEvent` | `message` | sim |
+| [`on_voice_change(users, seconds_left)`](#on_voice_change) | callback de voz do Highrise; o SukaRise não envia evento de voz | — | nenhuma | não |
 | [`on_error(error, event)`](#on_error) | um manipulador, comando ou temporizador falhou | — | — | — |
 
 As assinaturas `chat`, `user_joined` e `user_left` estão sempre ligadas (as duas últimas, exceto
@@ -56,6 +60,16 @@ não as envia. As gorjetas das pessoas chegam também em 3D. O bot descobre a po
 pelos eventos de caminhada e pela requisição `list_room_users()` (ou `await self.refresh_room()`).
 
 ## Cada manipulador em detalhe
+
+### `before_start`
+
+```python
+async def before_start(self) -> None
+```
+
+É chamado uma vez antes da primeira tentativa de conexão de cada chamada a `run`; não se repete
+após uma reconexão. É o equivalente do hook do Highrise sem o argumento `TaskGroup`. Para executar
+um callback síncrono ou assíncrono com atraso, use `self.highrise.call_in(callback, delay)`.
 
 ### `on_start`
 
@@ -145,6 +159,8 @@ async def on_channel(self, sender_id: str, message: str, tags: tuple[str, ...]) 
 
 Uma mensagem oculta de outro bot nesta sala (veja [`BotAPI.channel`](api.md#channel)). Os
 jogadores não veem essas mensagens. O bot não recebe as próprias mensagens.
+Ao contrário do Highrise, em que `on_channel` fornece `tags` como `set[str]`, o SukaRise fornece
+uma tupla. Converta com `set(tags)` se o código migrado depender das operações de conjunto.
 
 ### `on_moderate`
 
@@ -212,6 +228,21 @@ class Echo(Bot):
         if messages and messages[0].sender_id == user_id:
             await self.api.send_message(conversation_id, f"You wrote: {messages[0].content}")
 ```
+
+### `on_voice_change`
+
+```python
+async def on_voice_change(
+    self,
+    users: list[tuple[User, Literal["voice", "muted"]]],
+    seconds_left: int,
+) -> None
+```
+
+Hook de compatibilidade com o nome do callback do Highrise. O servidor SukaRise não fornece eventos
+de estado de voz, portanto o SDK não se inscreve nem despacha esse callback. A implementação-base
+lança `NotSupported` se for chamada diretamente (inclusive por `super()` em uma sobrescrita);
+sobrescrevê-la não disponibiliza eventos de voz.
 
 ### `on_error`
 

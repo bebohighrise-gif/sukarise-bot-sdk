@@ -26,6 +26,7 @@ the server's limit (an emote: 96 bytes, furniture and a conversation: 128, an it
 | `ResponseError` | the server refused (no rights, the person is not in the room, and so on); the refusal text is in `error.message`, in English |
 | `RateLimited` | the server refused because of the rate limit and the SDK's retries did not help (a subclass of `ResponseError`) |
 | `NotConnected` | the bot has no connection |
+| `NotSupported` | operation is unavailable or its SukaRise support is unconfirmed; no request is sent |
 | `RequestTimeout` | the server did not answer within 10 seconds |
 
 The tables below list only the causes specific to a method. For details see
@@ -54,7 +55,7 @@ reactions, which the client does not send there (see
 | [`teleport_user(user_id, position)`](#teleport_user) | move a person | `teleport` | 2D, 3D |
 | [`list_room_users()`](#list_room_users) | who is in the room and where | `info` | 2D, 3D |
 | [`privileges(user_id)`](#privileges) | a person's rights in the room | `info` | 2D, 3D |
-| [`set_privileges(user_id, moderator, designer)`](#set_privileges) | grant/revoke rights | `moderate` | always refused on SukaRise |
+| [`set_privileges(user_id, moderator, designer)`](#set_privileges) | grant/revoke rights | `moderate` | local `NotSupported`; no request |
 | [`moderate(user_id, action, seconds)`](#moderate) | kick/ban/unban/mute | `moderate` | 2D, 3D |
 | [`kick(user_id)`](#kick) | kick | `moderate` | 2D, 3D |
 | [`ban(user_id, seconds)`](#ban) | ban | `moderate` | 2D, 3D |
@@ -73,6 +74,98 @@ reactions, which the client does not send there (see
 | [`inventory()`](#inventory) | the bot's wardrobe | `info` | 2D, 3D |
 | [`wear(items)`](#wear) | change the bot's outfit | `info` | 2D, 3D |
 | [`split_message(text, limit)`](#split_message) | split a long text | — | a helper function |
+
+## Highrise-compatible names
+
+`bot.highrise` is an alias for `bot.api`. These names adapt Highrise calls to operations supported by
+SukaRise; they keep SukaRise result types and exceptions rather than Highrise's `Error` result wrapper.
+
+| Highrise name | SukaRise equivalent | Note |
+|---|---|---|
+| `chat(message)` | `chat(message)` | same name |
+| `send_whisper(user_id, message)` | `whisper(user_id, message)` | alias |
+| `send_emote(emote_id, target_user_id)` | `emote(emote_id, target_user_id=...)` | paired emotes are unavailable |
+| `react(reaction, target_user_id)` | `react(reaction, target_user_id)` | same name |
+| `send_channel(message, tags)` | `channel(message, tags=...)` | alias |
+| `walk_to(destination)` | `move_to(position)` or `sit_on(anchor)` | position kind selects the request |
+| `teleport(user_id, dest)` | `teleport_user(user_id, dest)` | alias |
+| `get_room_users()` | `list_room_users()` | alias |
+| `get_wallet()` | `wallet()` | alias |
+| `moderate_room(user_id, action, action_length)` | `moderate(user_id, action, seconds=...)` | `unmute` maps to SukaRise `unban` |
+| `unmute(user_id)` (SukaRise helper, not a Highrise method) | `unban(user_id)` | convenience alias; lifts a mute using SukaRise's unban operation |
+| `get_room_privilege(user_id)` | `privileges(user_id)` | alias |
+| `change_room_privilege(user_id, permissions)` | `set_privileges(...)` | raises `NotSupported` locally; no request is sent |
+| `get_user_outfit(user_id)` | `outfit_of(user_id)` | alias |
+| `get_conversations(not_joined, last_id)` | `conversations(...)` | alias |
+| `send_message(conversation_id, content)` | `send_message(conversation_id, content)` | text only |
+| `send_message_bulk(user_ids, content)` | `send_bulk_message(user_ids, content)` | text only |
+| `get_messages(conversation_id, last_id)` | `messages(conversation_id, last_message_id=...)` | alias |
+| `leave_conversation(conversation_id)` | `leave_conversation(conversation_id)` | same name |
+| `tip_user(user_id, tip)` | `tip(user_id, tip)` | alias |
+| `get_my_outfit()` | `get_my_outfit()` | reads `my_id` from the active bot session |
+| `get_inventory()` | `inventory()` | alias |
+| `set_outfit(outfit)` | `wear(outfit)` | alias |
+| `buy_item(item_id)` | `buy_item(item_id)` | same name |
+| `call_in(callback, delay)` | `call_in(callback, delay)` | delayed sync or async callback; cancelled on stop; errors go to `on_error` |
+| `my_id` | `my_id` | available after the bot session is received |
+
+Highrise 25.1.0 has no standalone `unmute` method; the SukaRise-only convenience above delegates to
+`unban`, which lifts a ban or mute. `moderate_room(..., "unmute")` uses the same server action, so it
+cannot distinguish an existing mute from a ban. Unsupported operations are represented explicitly
+and fail locally with `NotSupported` before any frame is sent:
+
+### Highrise operations explicitly not supported
+
+| Highrise method | SukaRise behavior |
+|---|---|
+| `set_indicator(icon)` | `NotSupported`; protocol support is unconfirmed |
+| `get_backpack(user_id)`, `change_backpack(user_id, changes)` | `NotSupported`; backpack operations are unavailable |
+| `move_user_to_room(user_id, room_id)` | `NotSupported`; cross-room transfer is unavailable |
+| `get_voice_status()`, `add_user_to_voice(user_id)`, `remove_user_from_voice(user_id)` | `NotSupported`; voice chat is unavailable |
+| `buy_voice_time(payment)`, `buy_room_boost(payment, amount)` | `NotSupported`; paid room services are unavailable |
+| `message_media_upload(media)` | `NotSupported`; media upload is unavailable |
+
+For `send_message`, only `message_type="text"` with no invite or media IDs is accepted. For
+`send_bulk_message`, only `message_type="text"` without room/world invite arguments is accepted.
+Any other variant raises `NotSupported` before a request is sent. SukaRise direct messages are
+text-only. Paired emotes cannot be identified from their ID alone, so the server's refusal is
+surfaced as `ResponseError` rather than pretending the request succeeded. See
+[the capability limits](../../README.md#what-works-and-what-does-not).
+
+### Highrise WebAPI
+
+`bot.webapi` and the exported `WebAPI` class preserve the separate HTTP API's method names. This
+service has no confirmed SukaRise equivalent, so every method below raises `NotSupported` without
+making a network request or fabricating data.
+
+| Highrise WebAPI method | Status |
+|---|---|
+| `get_user(user_id)` | `NotSupported`; public-user endpoint unconfirmed |
+| `get_users(...)` | `NotSupported`; public-users endpoint unconfirmed |
+| `get_room(room_id)` | `NotSupported`; public-room endpoint unconfirmed |
+| `get_rooms(...)` | `NotSupported`; public-rooms endpoint unconfirmed |
+| `get_post(post_id)` | `NotSupported`; public-post endpoint unconfirmed |
+| `get_posts(...)` | `NotSupported`; public-posts endpoint unconfirmed |
+| `get_item(item_id)` | `NotSupported`; public-item endpoint unconfirmed |
+| `get_items(...)` | `NotSupported`; public-items endpoint unconfirmed |
+| `get_grab(grab_id)` | `NotSupported`; public-grab endpoint unconfirmed |
+| `get_grabs(...)` | `NotSupported`; public-grabs endpoint unconfirmed |
+| `send_request(endpoint, cl)` | `NotSupported`; generic Highrise HTTP requests are not forwarded |
+
+### Imports, models and runtime differences
+
+`from sukarisebot import BaseBot, Highrise, WebAPI, NotSupported` is available for migration:
+`BaseBot` aliases `Bot`, and `Highrise` aliases `BotAPI`. The common data names `User`, `Position`,
+`AnchorPosition`, `Reaction`, `RoomPermissions`, `CurrencyItem` and `Item` are available from the
+package, but SukaRise returns its own model shapes. `TipReactionEvent` is named `TipEvent`, and
+`RoomModeratedEvent` is named `ModerationEvent`; conversation results use `ConversationPage` and
+`DirectMessage`. `SortOrder` is the WebAPI pagination literal `"desc" | "asc"`. Highrise
+request/response frame classes, nested `Response` wrappers and the `Error` union are not reused:
+portable methods return ordinary SukaRise values and surface errors as SukaRise exceptions.
+
+The official `highrise.__main__` multi-bot/control runner and CLI are not API-compatible. Use the
+SukaRise `Bot.run()`/`Bot.start()` methods and the `sukarisebot` CLI; Highrise `TaskGroup` lifecycle
+management is not passed into `before_start`.
 
 ## Chat
 
@@ -266,9 +359,9 @@ async def set_privileges(
 
 Grant or revoke moderator and designer rights (`None`: leave unchanged).
 
-> **On the SukaRise server bots cannot change rights**: only the room's owner and the staff can.
-> The call always ends in a `ResponseError`. The method is kept for compatibility with code
-> written for the official Highrise SDK.
+> **Bots cannot change room rights on SukaRise.** The SDK keeps this method for migration, but
+> raises `NotSupported` locally before sending a request. The same applies to the Highrise alias
+> `change_room_privilege`.
 
 ## Moderation
 

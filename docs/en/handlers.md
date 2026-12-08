@@ -2,8 +2,9 @@
 
 # Event handlers
 
-A handler is a method of the bot's class of the form `async def on_...`. All of them are defined
-in `Bot` and **do nothing by default**, so you override only the ones you need.
+An event handler is a method of the bot's class of the form `async def on_...`. All of them are
+defined in `Bot` and **do nothing by default**, so you override only the ones you need. The bot also
+has a one-time `before_start` lifecycle hook.
 
 ```python
 from sukarisebot import Bot, Location, User
@@ -31,6 +32,7 @@ Rules common to all handlers:
 
 | Handler | When it is called | Event | Subscription | In 3D |
 |---|---|---|---|---|
+| [`before_start()`](#before_start) | once before the first connection attempt in each `run` | — | — | yes |
 | [`on_start(session)`](#on_start) | the bot entered the room; again after every reconnection | `SessionMetadata` | — | yes |
 | [`on_chat(user, message)`](#on_chat) | a line in the public chat | `ChatEvent` | `chat` | yes |
 | [`on_whisper(user, message)`](#on_whisper) | a whisper addressed to the bot | `ChatEvent` | `chat` | yes |
@@ -43,6 +45,7 @@ Rules common to all handlers:
 | [`on_moderate(moderator_id, target_user_id, moderation_type, duration)`](#on_moderate) | moderation in the room | `ModerationEvent` | `moderation` | yes |
 | [`on_tip(sender, receiver, item)`](#on_tip) | a tip in the room | `TipEvent` | `tip_reaction` | yes |
 | [`on_message(user_id, conversation_id, is_new_conversation)`](#on_message) | a person wrote the bot a direct message | `MessageEvent` | `message` | yes |
+| [`on_voice_change(users, seconds_left)`](#on_voice_change) | Highrise voice-state callback; SukaRise sends no voice event | — | none | no |
 | [`on_error(error, event)`](#on_error) | a handler, command or timer failed | — | — | — |
 
 The subscriptions `chat`, `user_joined` and `user_left` are always on (the last two except in
@@ -56,6 +59,16 @@ send them. People's tips do reach it in 3D. The bot learns people's positions fr
 and with the `list_room_users()` request (or `await self.refresh_room()`).
 
 ## Each handler in detail
+
+### `before_start`
+
+```python
+async def before_start(self) -> None
+```
+
+Runs once before the first connection attempt for each call to `run`; it is not repeated after a
+reconnection. This is the SukaRise counterpart to Highrise's hook, without a `TaskGroup` argument.
+For a delayed synchronous or asynchronous callback, use `self.highrise.call_in(callback, delay)`.
 
 ### `on_start`
 
@@ -144,6 +157,8 @@ async def on_channel(self, sender_id: str, message: str, tags: tuple[str, ...]) 
 
 A hidden message from another bot in this room (see [`BotAPI.channel`](api.md#channel)). Players
 do not see such messages. The bot does not receive its own messages.
+Unlike Highrise's `on_channel`, which supplies `tags` as `set[str]`, SukaRise supplies a tuple.
+Convert it with `set(tags)` if migrated code relies on set operations.
 
 ### `on_moderate`
 
@@ -212,6 +227,21 @@ class Echo(Bot):
         if messages and messages[0].sender_id == user_id:
             await self.api.send_message(conversation_id, f"You wrote: {messages[0].content}")
 ```
+
+### `on_voice_change`
+
+```python
+async def on_voice_change(
+    self,
+    users: list[tuple[User, Literal["voice", "muted"]]],
+    seconds_left: int,
+) -> None
+```
+
+Compatibility hook matching Highrise's callback name. The SukaRise server does not provide voice
+state events, so the SDK never subscribes to or dispatches this callback. The base implementation
+raises `NotSupported` if called directly (including through `super()` in an override); overriding
+it does not make voice events available.
 
 ### `on_error`
 

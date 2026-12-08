@@ -12,6 +12,7 @@ from sukarisebot import (
     Context,
     InvalidArgument,
     Location,
+    NotSupported,
     Position,
     SessionMetadata,
     User,
@@ -285,13 +286,14 @@ def test_moderation_shortcuts_send_the_right_action() -> None:
     run(scenario())
 
 
-def test_set_privileges_leaves_unspecified_rights_as_null() -> None:
+def test_set_privileges_is_rejected_locally_as_unsupported() -> None:
     async def scenario() -> None:
         harness = Harness(Bot())
         await harness.start()
-        await harness.bot.api.set_privileges("u1", designer=True)
-        (sent,) = harness.requests("ChangeRoomPrivilegeRequest")
-        assert sent.body["permissions"] == {"moderator": None, "designer": True}
+        before = len(harness.requester.sent)
+        with pytest.raises(NotSupported):
+            await harness.bot.api.set_privileges("u1", designer=True)
+        assert len(harness.requester.sent) == before
 
     run(scenario())
 

@@ -6,7 +6,40 @@ O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). A
 [versionamento semântico](https://semver.org/lang/pt-BR/). Enquanto a versão principal for 0,
 mudanças de comportamento também podem vir em versões menores; elas estão sempre listadas aqui.
 
-## Não lançado
+## 0.5.0 — 2026-12-08
+
+### Adicionado
+
+- `NotSupported` e stubs explícitos de compatibilidade para operações do Highrise sem equivalente SukaRise confirmado; elas falham localmente sem enviar requisição.
+- Uma fachada `WebAPI` fail-closed em `bot.webapi` e exportada pelo pacote, preservando os nomes da API HTTP separada do Highrise sem inventar respostas.
+- O hook de compatibilidade `on_voice_change` e a rejeição explícita de operações não suportadas de voz, mochila, serviços da sala, transferência entre salas e mídia.
+- Aliases de importação do Highrise 25.1.0, validação de variantes de texto/convite/mídia, testes e documentação de compatibilidade sincronizada em inglês, russo e português brasileiro.
+
+### Alterado
+
+- `set_privileges` e `change_room_privilege` agora lançam `NotSupported` localmente em vez de esperar uma recusa do servidor; nenhum quadro é enviado.
+- Variantes de convite/mídia nas mensagens diretas do Highrise agora falham localmente; somente mensagens de texto do SukaRise são enviadas.
+
+### Limites de compatibilidade
+
+- Eventos/operações de voz, mochila, serviços pagos da sala, transferência entre salas, upload de mídia, alteração de direitos e `set_indicator` não funcionam no servidor SukaRise documentado; o suporte a `set_indicator` não foi confirmado.
+- Os endpoints WebAPI não têm equivalente SukaRise confirmado. Runners do Highrise, ciclo de vida `TaskGroup` e tipos de quadros/wrappers de resposta não são emulados; chamadas portáveis mantêm os modelos e exceções do SukaRise.
+
+## 0.4.0 — 2026-12-08
+
+### Adicionado
+
+- Nomes de métodos compatíveis com Highrise em `BotAPI` e o alias `Bot.highrise` para as operações
+  suportadas pelo protocolo de bots do SukaRise. Tipos de retorno e exceções continuam nativos.
+- O hook único `Bot.before_start` e o callback adiado `call_in` (síncrono ou assíncrono); as tarefas
+  são canceladas quando o bot para.
+- Testes e documentação do mapeamento da API de bots Highrise 25.1.0 para SukaRise e dos limites do servidor.
+
+### Limites de compatibilidade
+
+- Voz, mochila, mudança de sala, serviços pagos, mensagens de mídia/convite, emotes em par,
+  alteração de direitos e o `WebAPI` exclusivo do Highrise não foram portados sem equivalente
+  SukaRise. `set_indicator` não é documentado pelo protocolo SukaRise e continua sem implementação.
 
 ## 0.3.0 — 2026-11-12
 

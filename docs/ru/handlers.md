@@ -4,6 +4,8 @@
 
 Обработчик — это метод класса бота вида `async def on_...`. Все они определены в
 `Bot` и **по умолчанию ничего не делают**, поэтому вы переопределяете только нужные.
+Кроме обработчиков событий, перед первой попыткой соединения каждого `run` один раз вызывается
+хук `before_start`.
 
 ```python
 from sukarisebot import Bot, Location, User
@@ -31,6 +33,7 @@ class Greeter(Bot):
 
 | Обработчик | Когда вызывается | Событие | Подписка | В 3D |
 |---|---|---|---|---|
+| [`before_start()`](#before_start) | один раз перед первой попыткой соединения в каждом `run` | — | — | да |
 | [`on_start(session)`](#on_start) | бот вошёл в комнату; снова после каждого переподключения | `SessionMetadata` | — | да |
 | [`on_chat(user, message)`](#on_chat) | реплика в общем чате | `ChatEvent` | `chat` | да |
 | [`on_whisper(user, message)`](#on_whisper) | шёпот, адресованный боту | `ChatEvent` | `chat` | да |
@@ -43,6 +46,7 @@ class Greeter(Bot):
 | [`on_moderate(moderator_id, target_user_id, moderation_type, duration)`](#on_moderate) | модерация в комнате | `ModerationEvent` | `moderation` | да |
 | [`on_tip(sender, receiver, item)`](#on_tip) | чаевые в комнате | `TipEvent` | `tip_reaction` | да |
 | [`on_message(user_id, conversation_id, is_new_conversation)`](#on_message) | человек написал боту личное сообщение | `MessageEvent` | `message` | да |
+| [`on_voice_change(users, seconds_left)`](#on_voice_change) | голосовой callback Highrise; SukaRise не присылает событие голоса | — | нет | нет |
 | [`on_error(error, event)`](#on_error) | обработчик, команда или таймер упали | — | — | — |
 
 Подписки `chat`, `user_joined` и `user_left` включены всегда (последние две — кроме режима
@@ -55,6 +59,16 @@ class Greeter(Bot):
 (или `await self.refresh_room()`).
 
 ## Каждый обработчик подробно
+
+### `before_start`
+
+```python
+async def before_start(self) -> None
+```
+
+Вызывается один раз перед первой попыткой соединения для каждого вызова `run`; при переподключении
+не повторяется. Это аналог хука Highrise без аргумента `TaskGroup`. Для отложенного асинхронного
+или синхронного вызова используйте `self.highrise.call_in(callback, delay)`.
 
 ### `on_start`
 
@@ -142,6 +156,8 @@ async def on_channel(self, sender_id: str, message: str, tags: tuple[str, ...]) 
 
 Скрытое сообщение от другого бота в этой комнате (см. [`BotAPI.channel`](api.md#channel)).
 Игроки такие сообщения не видят. Собственные сообщения бот не получает.
+В отличие от Highrise, где `on_channel` передаёт `tags` как `set[str]`, SukaRise передаёт кортеж.
+Если перенесённый код использует операции множества, преобразуйте его через `set(tags)`.
 
 ### `on_moderate`
 
@@ -209,6 +225,21 @@ class Echo(Bot):
         if messages and messages[0].sender_id == user_id:
             await self.api.send_message(conversation_id, f"You wrote: {messages[0].content}")
 ```
+
+### `on_voice_change`
+
+```python
+async def on_voice_change(
+    self,
+    users: list[tuple[User, Literal["voice", "muted"]]],
+    seconds_left: int,
+) -> None
+```
+
+Совместимый hook с именем callback Highrise. Сервер SukaRise не передаёт события состояния голоса,
+поэтому SDK не подписывается на этот callback и не вызывает его при обработке событий. Базовая
+реализация выбрасывает `NotSupported` при прямом вызове (в том числе через `super()` в переопределении);
+переопределение не добавляет поддержку голосовых событий.
 
 ### `on_error`
 

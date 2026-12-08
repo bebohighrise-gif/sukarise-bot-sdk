@@ -119,9 +119,23 @@ a visit log and a tip-collecting bot. The history of changes is in [CHANGELOG.md
 | Direct messages | yes | yes |
 | Wallet, wardrobe, outfit, purchases for gold | yes | yes |
 
-Not available to bots on the SukaRise server: paired emotes, changing rights in a room
-(`set_privileges` always refuses), voice chat, the backpack, paid room services, moving people
-to another room, media messages.
+The documented SukaRise server does not support paired emotes. Compatibility names for
+unsupported operations fail locally with `NotSupported` before sending a frame: privilege changes
+(`set_privileges`, `change_room_privilege`), voice (`get_voice_status`, `add_user_to_voice`,
+`remove_user_from_voice`, `on_voice_change`), backpacks (`get_backpack`, `change_backpack`), paid
+room services (`buy_voice_time`, `buy_room_boost`), cross-room transfer (`move_user_to_room`), and
+media upload (`message_media_upload`). `set_indicator` is also represented but support is
+unconfirmed because it is absent from the documented protocol. SukaRise direct messages are
+text-only; invite/media variants of `send_message` and invite variants of `send_message_bulk` also
+raise `NotSupported` locally. A paired emote cannot be identified from its ID alone, so the server's
+refusal is surfaced as `ResponseError`.
+
+The separate Highrise HTTP `WebAPI` is available as `bot.webapi` and the package export `WebAPI`, but
+all its methods raise `NotSupported`: no SukaRise equivalent has been confirmed. For migration,
+`from sukarisebot import BaseBot, Highrise, WebAPI, NotSupported` aliases `Bot` and `BotAPI` while
+keeping SukaRise results and exceptions. See the [Highrise-name mapping](docs/en/api.md#highrise-compatible-names)
+and [explicitly unsupported operations](docs/en/api.md#highrise-operations-explicitly-not-supported).
+
 
 ## Language of the texts in the SDK
 

@@ -187,6 +187,7 @@ class Harness[B: Bot]:
         Таймеры ``@every`` в тесте не запускаются; проверяйте такой метод,
         вызывая его напрямую.
         """
+        await self.bot.before_start()
         await self.bot._on_session(self.session)
 
     async def emit(self, event: Event) -> None:
